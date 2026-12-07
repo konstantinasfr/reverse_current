@@ -11,10 +11,18 @@ field reversed). Reads `<sim>/RUN<n>/com_4fs.prmtop` and `<sim>/RUN<n>/protein.n
 (`<sim>` = `/media/ziyue/0ee8ca64-ce91-46ac-a5e9-713084eedfed/outward_current/GIRK12`)
 and writes the results to `<sim>/RUN<n>/girk_analyser_results/`.
 
-Counts both directions:
-- `permeation_table.json`: SF -> G-loop (original GirkAnalyzer counter)
-- `reverse_permeation/reverse_permeation_table.json`: G-loop -> SF
-  (`analysis/reverse_permeation.py`: same channels and event rules, regions mirrored)
+Outward permeations (G-loop -> SF) are the main results, in `girk_analyser_results/RUN<n>/`:
+- `permeation_table.json` / `.csv`: one row per outward permeation (R4 -> R3 -> R2 -> R1 frames)
+- `ion_region_tracking.json`, `ion_stages_reached.json`: regions of the ions that came from the G-loop side
+- gate distance plots (`hbc_`, `sf_`, `upper_gl_`, `lower_gl_pairs_distances`): vertical lines =
+  outward permeations crossing that gate (HBC: last frame below the HBC; SF: last frame in the
+  cavity before the SF; G-loop: first frame above the G-loop)
+- `cavity_occupancy/`, `sf_occupancy/`, `untracked_cavity_ions/`: at / around the outward permeations
+
+`analysis/reverse_permeation.py` runs the original event detection on mirrored regions
+(same channels and rules). The original SF -> G-loop counting, with its own tracking,
+gate distances and plots, is in `girk_analyser_results/RUN<n>/forward_permeation/`.
+Results made by an older version are moved there automatically on the next run.
 
 Options: `--force_pkl_generation` (redo the trajectory pass instead of loading
 `analyzer_state.pkl`), `--subunit_check_only`, `--skip_subunit_check`, `--skip_pip_check`.

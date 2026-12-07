@@ -149,6 +149,13 @@ def main():
     ch3 = Channel(u, upper3, lower3, num=3, radius=15.0)
     ch4 = Channel(u, upper4, lower4, num=4, radius=10.0)
 
+ # Outward (G-loop -> SF) permeations are the main results of this project (results_dir);
+ # the original SF -> G-loop counting goes to results_dir/forward_permeation/.
+    from analysis.reverse_permeation import run_reverse_permeation_analysis, move_old_layout, FORWARD_FOLDER
+    move_old_layout(results_dir)          # results of an older version: forward files -> forward_permeation/
+    forward_dir = results_dir / FORWARD_FOLDER
+    forward_dir.mkdir(exist_ok=True)
+
  # ========== TRY TO LOAD SAVED STATE ==========
     # --force_pkl_generation: redo the trajectory pass even if analyzer_state.pkl exists
     # (needed after changing the channel / SF residues, which the saved tracking was built with)
@@ -156,7 +163,7 @@ def main():
         print("--force_pkl_generation: ignoring analyzer_state.pkl, it is overwritten after the trajectory pass")
         saved_state = None
     else:
-        saved_state = load_analyzer_state(results_dir)
+        saved_state = load_analyzer_state(forward_dir)
 
     if saved_state is not None:
         # Use saved state - SKIP trajectory analysis
@@ -165,7 +172,7 @@ def main():
         print("="*80)
 
         analyzer = restore_analyzer_from_state(
-            u, saved_state, results_dir, ch1, ch2, ch3, ch4,
+            u, saved_state, forward_dir, ch1, ch2, ch3, ch4,
             hbc_residues, hbc_diagonal_pairs,
             sf_low_res_residues, sf_low_res_diagonal_pairs,
             upper_gl_residues, upper_gl_diagonal_pairs,
@@ -189,7 +196,7 @@ def main():
             upper_gl_diagonal_pairs=upper_gl_diagonal_pairs,
             lower_gl_residues=lower_gl_residues,
             lower_gl_diagonal_pairs=lower_gl_diagonal_pairs,
-            results_dir=results_dir,
+            results_dir=forward_dir,
             count_ions=True
         )
 
@@ -197,18 +204,18 @@ def main():
         analyzer.print_results()
 
         # SAVE STATE for future runs
-        save_analyzer_state(analyzer, results_dir)
+        save_analyzer_state(analyzer, forward_dir)
 
-    # REVERSE PERMEATION: ions that enter from the G-loop side and leave through the SF
+    # OUTWARD PERMEATION: ions that enter from the G-loop side and leave through the SF
     # (the counter above only counts SF -> G-loop). Same channels, regions mirrored.
-    # -> reverse_permeation/ (reverse_permeation_table.json/.csv, tracking, stages)
-    from analysis.reverse_permeation import run_reverse_permeation_analysis
+    # -> results_dir: permeation_table.json/.csv, ion_region_tracking.json, ion_stages_reached.json,
+    #    gate distance CSVs and plots with the outward permeations as vertical lines
     reverse_events = run_reverse_permeation_analysis(
-        u, ch1, ch2, ch3, ch4, start_frame, end_frame, results_dir,
+        u, ch1, ch2, ch3, ch4, start_frame, end_frame, results_dir, forward_dir,
         force_rerun=args.force_pkl_generation,
     )
-    print(f"\nPermeations SF -> G-loop: {len(analyzer.permeation_events)}   "
-          f"G-loop -> SF (reverse): {len(reverse_events)}")
+    print(f"\nPermeations G-loop -> SF (outward): {len(reverse_events)}   "
+          f"SF -> G-loop (forward_permeation/): {len(analyzer.permeation_events)}")
 
     from analysis.untracked_cavity_ions import run_untracked_cavity_ions
 
@@ -224,7 +231,7 @@ def main():
     # (uses the SF cylinder ch1: rerun after an SF residue fix, e.g. with --force_pkl_generation)
     from analysis.cavity_occupancy_analysis import run_cavity_occupancy_analysis
     run_cavity_occupancy_analysis(
-        u, ch2, analyzer.permeation_events,
+        u, ch2, reverse_events,
         asn_residues, glu_residues, subunit_groups,
         channel_type=args.channel_type,
         results_dir=results_dir,   # base RUN*/ dir — subfolder created automatically
@@ -236,13 +243,15 @@ def main():
 
     # SF OCCUPANCY: K+ in the SF (ch1, region 1) at every frame, from analyzer.ion_region_tracking
     # (no trajectory reading), and the frame each permeating ion leaves the SF (end_1).
+    # The forward tracking holds every ion that was ever in the SF (whatever side it came from),
+    # so the occupancy is complete; the marks are the outward permeations leaving the top of the SF.
     # -> sf_occupancy/ (per-frame CSV, summary JSON, time series). Aggregate over runs with
     # aggregate_sf_occupancy.py (mean occupancy vs permeations, occupancy distribution, 50 ns windows).
     # (needs analyzer.permeation_events: the saved-state / IonPermeationAnalysis block above)
     from analysis.sf_occupancy import run_sf_occupancy_analysis
     run_sf_occupancy_analysis(
         ion_region_tracking=analyzer.ion_region_tracking,
-        permeation_events=analyzer.permeation_events,
+        permeation_events=reverse_events,
         start_frame=analyzer.start_frame,
         end_frame=analyzer.end_frame,
         run=run_number,

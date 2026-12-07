@@ -1,49 +1,69 @@
 """
 reverse_permeation.py
 =====================
-Count permeations in the OPPOSITE direction: ions that come from the
-intracellular side (G-loop) and leave through the selectivity filter.
+Permeations in the OUTWARD direction: ions that come from the intracellular
+side (G-loop) and leave through the selectivity filter. In this project these
+are the main results; the original SF -> G-loop counting goes to
+results_dir/forward_permeation/.
 
 IonPermeationAnalysis (ion_analysis.py) only counts ions going
     region 1 (SF) -> 2 (cavity) -> 3 (Asn->HBC) -> 4 (HBC->G-loop) -> out,
-because it only starts tracking an ion once it is in region 1. An ion coming
-from below is not tracked until it reaches the SF, so it can never be counted.
-
-Here the same code is used with the regions mirrored (region r -> 5 - r):
-an outward ion 4 -> 3 -> 2 -> 1 -> out becomes 1 -> 2 -> 3 -> 4 -> out, which is
-exactly what the original detect_permeation_events / extract_permeation_events
-count. Nothing of the original logic is changed; only
+because it only starts tracking an ion once it is in region 1. Here the same
+code is used with the regions mirrored (region r -> 5 - r): an outward ion
+4 -> 3 -> 2 -> 1 -> out becomes 1 -> 2 -> 3 -> 4 -> out, which is exactly what
+the original detect_permeation_events / extract_permeation_events count.
+Nothing of the original logic is changed; only
   - tracking starts when an ion enters region 4 (or is in region 3 at the
     first frame), mirroring "region 1 (or region 2 at the first frame)", and
   - the regions are mirrored before the original event detection runs.
-The channels (cylinders, radii, offsets) are the same ch1-ch4 as for the
-forward count.
+The channels (cylinders, radii, offsets) are the same ch1-ch4.
 
-Results (results_dir/reverse_permeation/), in REAL region numbers:
-    reverse_permeation_table.json / .csv   one row per outward permeation:
-        ion_id, R4_start, R4_end, R3_start, R3_end, R2_start, R2_end,
-        R1_start, R1_end (in the order the ion passes them), total_time
-    reverse_ion_region_tracking.json       real region of every tracked ion
-                                           in every frame
-    reverse_ion_stages_reached.json        stretches, in MIRRORED numbering
-                                           (state k = real region 5 - k)
+Events are returned in REAL region numbers, with the same keys as
+IonPermeationAnalysis.permeation_events, so the rest of the code can use them:
+    start_k / end_k = first / last frame in real region k (k = 1..4)
+    order for an outward ion: start_4 .. end_4 -> start_3 .. end_3 ->
+                              start_2 .. end_2 -> start_1 .. end_1 (leaves the SF)
+    total_time = end_1 - start_4
 
-Called from main.py:
-    from analysis.reverse_permeation import run_reverse_permeation_analysis
-    reverse_events = run_reverse_permeation_analysis(
-        u, ch1, ch2, ch3, ch4, start_frame, end_frame, results_dir,
-        force_rerun=args.force_pkl_generation)
+Results (in results_dir, the main results of this project):
+    permeation_table.json / .csv   one row per outward permeation, real regions in
+                                   the order the ion passes them:
+                                   ion_id, R4_start, R4_end, R3_start, R3_end,
+                                   R2_start, R2_end, R1_start, R1_end, total_time
+    ion_region_tracking.json       real region of every tracked ion in every frame
+                                   (read by untracked_cavity_ions / cavity_occupancy)
+    ion_stages_reached.json        stretches of every tracked ion, real regions
+    permeation_direction.txt       "reverse" (marks the results as outward)
+    hbc / sf / upper_gl / lower_gl _distances.csv and _pairs_distances plots,
+                                   vertical lines = outward permeations crossing that gate:
+                                   HBC  : end_4   (last frame below the HBC)
+                                   SF   : end_2   (last frame in the cavity before the SF)
+                                   G-loop: start_4 (first frame above the G-loop)
 """
 import csv
 import json
+import shutil
 from pathlib import Path
 
+import pandas as pd
 from tqdm import tqdm
 
 from analysis.ion_analysis import IonPermeationAnalysis
 
-OUT_FOLDER = "reverse_permeation"
-TABLE_JSON = "reverse_permeation_table.json"
+DIRECTION_FILE = "permeation_direction.txt"
+FORWARD_FOLDER = "forward_permeation"
+
+# gate distance files written by IonPermeationAnalysis: (csv, plot base, title, reverse line key)
+GATE_PLOTS = [
+    ("hbc_distances.csv", "hbc_pairs_distances.png",
+     "HBC Residue Pair Distances Over Time", "end_4"),
+    ("sf_distances.csv", "sf_pairs_distances.png",
+     "SF Residue Pair Distances Over Time", "end_2"),
+    ("upper_gl_distances.csv", "upper_gl_pairs_distances.png",
+     "Upper G-Loop Residue Pair Distances Over Time", "start_4"),
+    ("lower_gl_distances.csv", "lower_gl_pairs_distances.png",
+     "Lower G-Loop Residue Pair Distances Over Time", "start_4"),
+]
 
 
 def _mirror(region):
@@ -87,7 +107,8 @@ class ReverseIonPermeationAnalysis(IonPermeationAnalysis):
             self.ion_counter(ts)
 
     def detect_reverse_events(self):
-        # run the ORIGINAL detect_permeation_events on the mirrored tracking
+        """Original detect_permeation_events on the mirrored tracking.
+        Returns the events in real region numbers (start_k / end_k)."""
         real_tracking = self.ion_region_tracking
         self.ion_region_tracking = {
             ion_id: {fr: _mirror(r) for fr, r in seq.items()}
@@ -98,58 +119,113 @@ class ReverseIonPermeationAnalysis(IonPermeationAnalysis):
         finally:
             self.ion_region_tracking = real_tracking
 
-        # mirrored stage k = real region 5 - k
-        self.reverse_table = []
+        # mirrored stage m = real region 5 - m
+        self.reverse_events = []
         for e in self.permeation_events:
-            self.reverse_table.append({
-                "ion_id": e["ion_id"],
-                "R4_start": e["start_1"], "R4_end": e["end_1"],
-                "R3_start": e["start_2"], "R3_end": e["end_2"],
-                "R2_start": e["start_3"], "R2_end": e["end_3"],
-                "R1_start": e["start_4"], "R1_end": e["end_4"],
-                "total_time": e["total_time"],
-            })
-        return self.reverse_table
+            ev = {"ion_id": e["ion_id"]}
+            for m in range(1, 5):
+                ev[f"start_{5 - m}"] = e[f"start_{m}"]
+                ev[f"end_{5 - m}"] = e[f"end_{m}"]
+            ev["total_time"] = e["total_time"]
+            self.reverse_events.append(ev)
+        return self.reverse_events
 
-    def save(self, out_dir):
-        out_dir.mkdir(parents=True, exist_ok=True)
-        with open(out_dir / TABLE_JSON, "w") as f:
-            json.dump(self.reverse_table, f, indent=2)
-        cols = ["ion_id", "R4_start", "R4_end", "R3_start", "R3_end",
-                "R2_start", "R2_end", "R1_start", "R1_end", "total_time"]
-        with open(out_dir / "reverse_permeation_table.csv", "w", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=cols)
+    def save(self, results_dir):
+        results_dir = Path(results_dir)
+        table = [{"ion_id": e["ion_id"],
+                  "R4_start": e["start_4"], "R4_end": e["end_4"],
+                  "R3_start": e["start_3"], "R3_end": e["end_3"],
+                  "R2_start": e["start_2"], "R2_end": e["end_2"],
+                  "R1_start": e["start_1"], "R1_end": e["end_1"],
+                  "total_time": e["total_time"]} for e in self.reverse_events]
+        with open(results_dir / "permeation_table.json", "w") as f:
+            json.dump(table, f, indent=2)
+        with open(results_dir / "permeation_table.csv", "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=["ion_id", "R4_start", "R4_end", "R3_start", "R3_end",
+                                              "R2_start", "R2_end", "R1_start", "R1_end", "total_time"])
             w.writeheader()
-            w.writerows(self.reverse_table)
-        with open(out_dir / "reverse_ion_region_tracking.json", "w") as f:
+            w.writerows(table)
+        with open(results_dir / "ion_region_tracking.json", "w") as f:
             json.dump({str(i): {str(fr): r for fr, r in s.items()}
                        for i, s in self.ion_region_tracking.items()}, f, indent=2)
-        with open(out_dir / "reverse_ion_stages_reached.json", "w") as f:
-            json.dump({str(i): s for i, s in self.ion_stages_reached.items()}, f, indent=2)
+        with open(results_dir / "ion_stages_reached.json", "w") as f:
+            json.dump({str(i): [{**st, "state": _mirror(st["state"])} for st in s]
+                       for i, s in self.ion_stages_reached.items()}, f, indent=2)
+        (results_dir / DIRECTION_FILE).write_text("reverse\n")
+        return table
+
+    def plot_gate_distances(self, results_dir, forward_dir):
+        """Gate distance CSVs (written by the forward IonPermeationAnalysis in
+        forward_dir) copied to results_dir and plotted with the outward
+        permeations as vertical lines (original plot_residue_distances)."""
+        results_dir, forward_dir = Path(results_dir), Path(forward_dir)
+        self.permeation_events = self.reverse_events       # used by plot_residue_distances
+        for csv_name, plot_base, title, key in GATE_PLOTS:
+            src = forward_dir / csv_name
+            if not src.exists():
+                print(f"  {src} not found - no {plot_base} plot")
+                continue
+            shutil.copy(src, results_dir / csv_name)
+            data = pd.read_csv(src).to_dict("records")
+            self.plot_residue_distances(data, results_dir, plot_base,
+                                        title + " (outward permeations)", key)
+
+
+def move_old_layout(results_dir):
+    """Results written before the outward permeations became the main ones
+    (forward files in results_dir, reverse_permeation/ subfolder): move the
+    forward files and the analyses made with them to forward_permeation/,
+    and take the outward tracking from reverse_permeation/. Nothing is deleted."""
+    results_dir = Path(results_dir)
+    forward_dir = results_dir / FORWARD_FOLDER
+    if (results_dir / DIRECTION_FILE).exists() or not (results_dir / "analyzer_state.pkl").exists():
+        return
+    print(f"\nOld results layout in {results_dir}: moving the forward (SF -> G-loop) "
+          f"results to {forward_dir}")
+    forward_dir.mkdir(parents=True, exist_ok=True)
+    names = ["analyzer_state.pkl", "ion_region_tracking.json", "ion_stages_reached.json",
+             "permeation_table.json", "untracked_cavity_ions", "cavity_occupancy", "sf_occupancy"]
+    names += [g[0] for g in GATE_PLOTS]
+    names += [p.name for p in results_dir.glob("*_pairs_distances.png_*.png")]
+    for name in names:
+        src = results_dir / name
+        if src.exists() and not (forward_dir / name).exists():
+            shutil.move(str(src), str(forward_dir / name))
+            print(f"  moved {name}")
+    old_rev = results_dir / "reverse_permeation" / "reverse_ion_region_tracking.json"
+    if old_rev.exists():
+        shutil.copy(old_rev, results_dir / "ion_region_tracking.json")
+        (results_dir / DIRECTION_FILE).write_text("reverse\n")
+        print(f"  outward tracking taken from {old_rev} (reverse_permeation/ can be deleted)")
 
 
 def run_reverse_permeation_analysis(u, ch1, ch2, ch3, ch4, start_frame, end_frame,
-                                    results_dir, ion_selection="resname K+ K",
+                                    results_dir, forward_dir, ion_selection="resname K+ K",
                                     force_rerun=False):
-    """Count outward permeations; returns the list of events (real region numbers).
-    Skips the trajectory pass if the table already exists (unless force_rerun)."""
-    out_dir = Path(results_dir) / OUT_FOLDER
-    table_file = out_dir / TABLE_JSON
-    if table_file.exists() and not force_rerun:
-        with open(table_file) as f:
-            table = json.load(f)
-        print(f"\nReverse permeation: {table_file} exists, loaded "
-              f"({len(table)} outward events). Use --force_pkl_generation to recount.")
-        return table
-
-    print("\n" + "=" * 80)
-    print("REVERSE PERMEATION (ions entering from the G-loop side, leaving through the SF)")
-    print("=" * 80)
+    """Count outward permeations; returns the events (real region numbers).
+    Reuses results_dir/ion_region_tracking.json if it is the outward tracking
+    (no trajectory pass), unless force_rerun."""
+    results_dir = Path(results_dir)
     rev = ReverseIonPermeationAnalysis(u, ion_selection, start_frame, end_frame,
                                        ch1, ch2, ch3, ch4, results_dir)
-    rev.count()
-    table = rev.detect_reverse_events()
-    rev.save(out_dir)
+    tracking_file = results_dir / "ion_region_tracking.json"
+
+    print("\n" + "=" * 80)
+    print("OUTWARD PERMEATION (ions entering from the G-loop side, leaving through the SF)")
+    print("=" * 80)
+    if (results_dir / DIRECTION_FILE).exists() and tracking_file.exists() and not force_rerun:
+        print(f"Using the saved outward tracking {tracking_file} "
+              f"(--force_pkl_generation to redo the trajectory pass)")
+        with open(tracking_file) as f:
+            raw = json.load(f)
+        rev.ion_region_tracking = {int(i): {int(fr): int(r) for fr, r in s.items()}
+                                   for i, s in raw.items()}
+    else:
+        rev.count()
+
+    events = rev.detect_reverse_events()
+    table = rev.save(results_dir)
+    rev.plot_gate_distances(results_dir, forward_dir)
 
     print(f"{'Ion':<8} {'R4_start':<10} {'R4_end':<10} {'R3_start':<10} {'R3_end':<10} "
           f"{'R2_start':<10} {'R2_end':<10} {'R1_start':<10} {'R1_end':<10} {'Total':<10}")
@@ -157,6 +233,6 @@ def run_reverse_permeation_analysis(u, ch1, ch2, ch3, ch4, start_frame, end_fram
         print(f"{e['ion_id']:<8} {e['R4_start']:<10} {e['R4_end']:<10} {e['R3_start']:<10} "
               f"{e['R3_end']:<10} {e['R2_start']:<10} {e['R2_end']:<10} {e['R1_start']:<10} "
               f"{e['R1_end']:<10} {e['total_time']:<10}")
-    print(f"Total outward (reverse) permeation events: {len(table)}")
-    print(f"Saved to {out_dir}")
-    return table
+    print(f"Total outward permeation events: {len(events)}")
+    print(f"Saved to {results_dir}")
+    return events
