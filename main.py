@@ -8,7 +8,7 @@ from analysis.ion_analysis import IonPermeationAnalysis
 
 def main():
     parser = argparse.ArgumentParser(description="Run dual-channel ion permeation analysis.")
-    parser.add_argument("--channel_type", default="G2_WAT")
+    parser.add_argument("--channel_type", default="G12")
     parser.add_argument("--run_number", default=1)
     parser.add_argument("--force_pkl_generation", action="store_true",
                         help="ignore analyzer_state.pkl and redo the trajectory pass (ion region tracking, "
@@ -19,60 +19,84 @@ def main():
     parser.add_argument("--skip_subunit_check", action="store_true",
                         help="run even if the subunit check fails (gate columns A_C/B_D may then "
                              "not be subunits A-C/B-D, and GIRK1 may not be in B_D)")
+    parser.add_argument("--skip_pip_check", action="store_true",
+                        help="leave the PIP2 part out of the subunit check (subunit order and "
+                             "GIRK1 placement are still checked). Use only for analyses that do "
+                             "not use the PIP2s, e.g. --neighbors_resids")
     args = parser.parse_args()
     run_number = args.run_number
 
 
     channel_type = args.channel_type
     print(f"Running analysis for channel type: {channel_type}")
-    if args.channel_type == "G2_WAT":
-        # SF tube 100-106, 424-430, 748-754, 1072-1078 (T154 to R160)
-        upper1 = [105, 429, 753, 1077]  # Y after GYG
-        lower1 = [100, 424, 748, 1072]  #sf_residues
+    if args.channel_type == "G12" and int(run_number)<21:
+        upper1 = [106, 431, 755, 1080]
+        lower1 = [101, 426, 750, 1075]  #sf_residues
+  
+        upper2 = [101, 426, 750, 1075]  #sf_residues
+        lower2 = [131,456,780,1105 ]  #asn_residues
 
-        upper2 = [100, 424, 748, 1072]  #sf_residues
-        lower2 = [130, 454, 778, 1102] #asn_residues
+        upper3 = [131,456,780,1105 ]
+        lower3 = [139,464,788,1113]
 
-        upper3 = [130, 454, 778, 1102] #asn_residues
-        lower3 = [138, 462, 786, 1110] #hbc_residues
+        upper4 = [139,464,788,1113]  #hbc_residues
+        lower4 = [266,591,915,1240]
+        res_324 = [920, 1245, 596, 271]   
+        res_315 =[262, 587, 911,1236] 
+        res_233 =[180, 505, 829, 1154] 
+        res_199 = [795, 1120, 471,146]
 
-        upper4 = [138, 462, 786, 1110] #hbc_residues
-        lower4 = [265, 589, 913, 1237] #upper gloop
+        # upper5 = [265, 589, 914 ,1240]
+        # lower5 = [259, 583, 908, 1234]
 
-        hbc_residues = [138, 462, 786, 1110]
-        hbc_diagonal_pairs = [(138, 786), (462, 1110)]
+        hbc_residues = [139,464,788,1113]
+        hbc_diagonal_pairs = [(788, 1113),(139, 464 )]
 
-        upper_gl_residues = [265, 589, 913, 1237]
-        upper_gl_diagonal_pairs = [(265, 913), (589, 1237)]
+        upper_gl_residues = [266,591,915,1240]
+        upper_gl_diagonal_pairs = [(1240, 915), (266, 591 )]
 
-        lower_gl_residues = [259, 583, 907, 1231]
-        lower_gl_diagonal_pairs = [(259, 907), (583, 1231)]
+        lower_gl_residues = [260,585, 909, 1234 ]
+        lower_gl_diagonal_pairs = [(909, 1234), (260, 585 )]
 
-        glu_residues = [98, 422, 746, 1070]
-        glu_residues_pairs = [(98, 746), (422, 1070)]
+        sf_low_res_residues = [101, 426, 750, 1075] 
+        sf_low_res_diagonal_pairs = [(750, 1075), (101, 426 )]
 
-        asn_residues = [130, 454, 778, 1102]
-        asn_residues_pairs = [(130, 778), (454, 1102)]
+        glu_residues = [99,424,748,1073]
+        glu_residues_pairs =[(748,1073), (99,424)]
 
-        subunit_groups = {
-            'A': [98, 130],  # GLU and ASN/ASP of subunit A
-            'B': [422, 454],
-            'C': [746, 778],
-            'D': [1070, 1102]
-        }
-        sf_residues = [100, 424, 748, 1072]
+        asn_residues = [131,456,780,1105 ]
+        asn_residues_pairs = [(780,1105), (131,456)]
+
         frame_duration = 0.075
 
-        sf_low_res_residues = [100, 424, 748, 1072]
-        sf_low_res_diagonal_pairs = [(100, 748), (424, 1072)]
+        subunit_groups = {
+            'A': [780, 748],  # GLU and ASN/ASP of subunit A
+            'B': [456, 424],
+            'C': [1073, 1105],
+            'D': [99, 131]
+        }
+        sf_residues = [101, 426, 750, 1075]  
 
+        mapping_json = "/media/ziyue/328bfc27-c1a6-4fce-9199-95c389ecd48d/Konstantina/jaguar/find_pip_residue_mapping/G12/A_B_C/pip_residue_mapping.json"
         start_frame = 0
+        # start_frame = 2500
+        # end_frame = 1000
+        # end_frame = 1250
         end_frame = 6799
+        # end_frame = 3000
+        pip_mapping = {
+                    1301: "2b",
+                    1302: "G1",
+                    1303: "2c",
+                    1304: "2a"
+                }
+        gly_residues = [127, 452, 776, 1101]
 
-        data_dir =    Path("/media/ziyue/0ee8ca64-ce91-46ac-a5e9-713084eedfed/Solomon/GIRK2_Wat/4fs (noCLRnoWAT)/output")
-        top_file =    data_dir / f"RUN{run_number}" / "com_4fs.prmtop"
-        traj_file =   data_dir / f"RUN{run_number}" / "protein.nc"
-        results_dir = data_dir / "girk_analyser_results" / f"RUN{run_number}"
+        pip_resids = [1301, 1302, 1303, 1304]
+
+        top_file =    Path(f"/media/ziyue/0ee8ca64-ce91-46ac-a5e9-713084eedfed/outward_current/GIRK12/RUN{run_number}/com_4fs.prmtop")
+        traj_file =   Path(f"/media/ziyue/0ee8ca64-ce91-46ac-a5e9-713084eedfed/outward_current/GIRK12/RUN{run_number}/protein.nc")
+        results_dir = Path(f"/media/ziyue/0ee8ca64-ce91-46ac-a5e9-713084eedfed/outward_current/GIRK12/RUN{run_number}/girk_analyser_results")
         results_dir.mkdir(parents=True, exist_ok=True)
 
 
@@ -102,12 +126,14 @@ def main():
                           asn_residues=_cfg.get("asn_residues"),
                           glu_residues=_cfg.get("glu_residues"),
                           results_dir=results_dir,
-                          pip_mapping=None)
+                          pip_mapping=None if args.skip_pip_check else _cfg.get("pip_mapping"))
     except SubunitCheckError:
         if not args.skip_subunit_check:
             raise SystemExit("Subunit check failed - see the report above "
                              "(rerun with --skip_subunit_check to ignore it).")
         print("--skip_subunit_check: continuing although the subunit check failed")
+    if args.skip_pip_check:
+        print("--skip_pip_check: PIP2 sites were NOT checked -- do not trust PIP2 results of this run")
     if args.subunit_check_only:
         raise SystemExit("--subunit_check_only: done.")
     results_dir.mkdir(exist_ok=True)
