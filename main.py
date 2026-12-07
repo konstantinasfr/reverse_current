@@ -78,12 +78,6 @@ def main():
         sf_residues = [101, 426, 750, 1075]  
 
         mapping_json = "/media/ziyue/328bfc27-c1a6-4fce-9199-95c389ecd48d/Konstantina/jaguar/find_pip_residue_mapping/G12/A_B_C/pip_residue_mapping.json"
-        start_frame = 0
-        # start_frame = 2500
-        # end_frame = 1000
-        # end_frame = 1250
-        end_frame = 6799
-        # end_frame = 3000
         pip_mapping = {
                     1301: "2b",
                     1302: "G1",
