@@ -96,7 +96,7 @@ def main():
 
         top_file =    Path(f"/media/ziyue/0ee8ca64-ce91-46ac-a5e9-713084eedfed/outward_current/GIRK12/RUN{run_number}/com_4fs.prmtop")
         traj_file =   Path(f"/media/ziyue/0ee8ca64-ce91-46ac-a5e9-713084eedfed/outward_current/GIRK12/RUN{run_number}/protein.nc")
-        results_dir = Path(f"/media/ziyue/0ee8ca64-ce91-46ac-a5e9-713084eedfed/outward_current/GIRK12/RUN{run_number}/girk_analyser_results")
+        results_dir = Path(f"/media/ziyue/0ee8ca64-ce91-46ac-a5e9-713084eedfed/outward_current/GIRK12/girk_analyser_results/RUN{run_number}")
         results_dir.mkdir(parents=True, exist_ok=True)
 
 
