@@ -150,8 +150,10 @@ def main():
 
  # Outward (G-loop -> SF) permeations are the main results of this project (results_dir);
  # the original SF -> G-loop counting goes to results_dir/forward_permeation/.
-    from analysis.reverse_permeation import run_reverse_permeation_analysis, move_old_layout, FORWARD_FOLDER
+    from analysis.reverse_permeation import (run_reverse_permeation_analysis, move_old_layout,
+                                             tidy_forward_folder, save_forward_table_csv, FORWARD_FOLDER)
     move_old_layout(results_dir)          # results of an older version: forward files -> forward_permeation/
+    tidy_forward_folder(results_dir)      # forward_permeation/: only the forward permeation files
     forward_dir = results_dir / FORWARD_FOLDER
     forward_dir.mkdir(exist_ok=True)
 
@@ -199,6 +201,8 @@ def main():
             count_ions=True
         )
 
+        analyzer.gate_dir = results_dir       # gate distance CSVs: main results folder
+        analyzer.make_gate_plots = False      # gate plots are made with the outward permeations
         analyzer.run_analysis()
         analyzer.print_results()
 
@@ -215,6 +219,7 @@ def main():
     )
     print(f"\nPermeations G-loop -> SF (outward): {len(reverse_events)}   "
           f"SF -> G-loop (forward_permeation/): {len(analyzer.permeation_events)}")
+    save_forward_table_csv(forward_dir, analyzer.permeation_events)
 
     from analysis.untracked_cavity_ions import run_untracked_cavity_ions
 

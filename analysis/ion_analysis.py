@@ -46,6 +46,10 @@ class IonPermeationAnalysis:
         self.permeation_events = []
         
         self.results_dir = results_dir
+        # where the gate distance CSVs go and whether the gate plots are made
+        # (reverse_current: CSVs in the main results folder, no forward gate plots)
+        self.gate_dir = results_dir
+        self.make_gate_plots = True
         self.ions = self.u.select_atoms(self.ion_selection)
 
     def _determine_ion_region(self, ion_pos):
@@ -338,25 +342,25 @@ class IonPermeationAnalysis:
         
         # Save HBC distances
         hbc_df = pd.DataFrame(self.hbc_diameters)
-        hbc_file = self.results_dir / "hbc_distances.csv"
+        hbc_file = self.gate_dir / "hbc_distances.csv"
         hbc_df.to_csv(hbc_file, index=False)
         print(f"HBC distances saved to: {hbc_file}")
         
         # Save SF distances
         sf_df = pd.DataFrame(self.sf_low_res_diameters)
-        sf_file = self.results_dir / "sf_distances.csv"
+        sf_file = self.gate_dir / "sf_distances.csv"
         sf_df.to_csv(sf_file, index=False)
         print(f"SF distances saved to: {sf_file}")
         
         # Save Upper G-loop distances
         upper_gl_df = pd.DataFrame(self.upper_gl_diameters)
-        upper_gl_file = self.results_dir / "upper_gl_distances.csv"
+        upper_gl_file = self.gate_dir / "upper_gl_distances.csv"
         upper_gl_df.to_csv(upper_gl_file, index=False)
         print(f"Upper G-loop distances saved to: {upper_gl_file}")
         
         # Save Lower G-loop distances
         lower_gl_df = pd.DataFrame(self.lower_gl_diameters)
-        lower_gl_file = self.results_dir / "lower_gl_distances.csv"
+        lower_gl_file = self.gate_dir / "lower_gl_distances.csv"
         lower_gl_df.to_csv(lower_gl_file, index=False)
         print(f"Lower G-loop distances saved to: {lower_gl_file}")
 
@@ -431,6 +435,9 @@ class IonPermeationAnalysis:
             self.save_permeation_table()
 
         self.save_gate_distances() 
+
+        if not self.make_gate_plots:
+            return
 
         # Plot all gate diameters
         print(f"\n{'='*50}")

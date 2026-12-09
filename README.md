@@ -24,9 +24,13 @@ Outward permeations (G-loop -> SF) are the main results, in `girk_analyser_resul
   3.5 A of each GLU/ASP and ASN residue (JSONs, timelines, bar plots); cutoff set in `main.py`
 
 `analysis/reverse_permeation.py` runs the original event detection on mirrored regions
-(same channels and rules). The original SF -> G-loop counting, with its own tracking,
-gate distances and plots, is in `girk_analyser_results/RUN<n>/forward_permeation/`.
-Results made by an older version are moved there automatically on the next run.
+(same channels and rules). `girk_analyser_results/RUN<n>/forward_permeation/` holds only the original
+SF -> G-loop (forward) permeation files: `permeation_table.json` / `.csv`, `ion_region_tracking.json`,
+`ion_stages_reached.json` and `analyzer_state.pkl` (saved results, so the trajectory is not read again).
+The gate distance CSVs are in `girk_analyser_results/RUN<n>/`. Results made by older versions are
+moved automatically on the next run: forward files to `forward_permeation/`, everything else that was
+there (old occupancy folders, gate plots with the forward permeations) to `old_version_results/`
+(nothing is deleted; that folder can be removed once checked).
 
 Options: `--force_pkl_generation` (redo the trajectory pass instead of loading
 `analyzer_state.pkl`), `--subunit_check_only`, `--skip_subunit_check`, `--skip_pip_check`,

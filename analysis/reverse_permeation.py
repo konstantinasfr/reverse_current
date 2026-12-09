@@ -53,6 +53,7 @@ from analysis.ion_analysis import IonPermeationAnalysis
 
 DIRECTION_FILE = "permeation_direction.txt"
 FORWARD_FOLDER = "forward_permeation"
+OLD_FOLDER = "old_version_results"     # analyses made by older versions, moved out of the way
 
 # gate distance files written by IonPermeationAnalysis: (csv, plot base, title, reverse line key)
 GATE_PLOTS = [
@@ -156,17 +157,17 @@ class ReverseIonPermeationAnalysis(IonPermeationAnalysis):
         return table
 
     def plot_gate_distances(self, results_dir, forward_dir):
-        """Gate distance CSVs (written by the forward IonPermeationAnalysis in
-        forward_dir) copied to results_dir and plotted with the outward
-        permeations as vertical lines (original plot_residue_distances)."""
-        results_dir, forward_dir = Path(results_dir), Path(forward_dir)
+        """Gate distance CSVs (written by the trajectory pass in results_dir)
+        plotted with the outward permeations as vertical lines (original
+        plot_residue_distances). forward_dir is not used any more (kept for
+        callers); tidy_forward_folder() moves CSVs left there by older versions."""
+        results_dir = Path(results_dir)
         self.permeation_events = self.reverse_events       # used by plot_residue_distances
         for csv_name, plot_base, title, key in GATE_PLOTS:
-            src = forward_dir / csv_name
+            src = results_dir / csv_name
             if not src.exists():
                 print(f"  {src} not found - no {plot_base} plot")
                 continue
-            shutil.copy(src, results_dir / csv_name)
             data = pd.read_csv(src).to_dict("records")
             self.plot_residue_distances(data, results_dir, plot_base,
                                         title + " (outward permeations)", key)
@@ -184,10 +185,18 @@ def move_old_layout(results_dir):
     print(f"\nOld results layout in {results_dir}: moving the forward (SF -> G-loop) "
           f"results to {forward_dir}")
     forward_dir.mkdir(parents=True, exist_ok=True)
+    # only the forward permeation files go to forward_permeation/; the analyses
+    # made with them by the old version go to old_version_results/ (see tidy_forward_folder)
     names = ["analyzer_state.pkl", "ion_region_tracking.json", "ion_stages_reached.json",
-             "permeation_table.json", "untracked_cavity_ions", "cavity_occupancy", "sf_occupancy"]
-    names += [g[0] for g in GATE_PLOTS]
-    names += [p.name for p in results_dir.glob("*_pairs_distances.png_*.png")]
+             "permeation_table.json"]
+    old_dir = results_dir / OLD_FOLDER
+    for name in ["untracked_cavity_ions", "cavity_occupancy", "sf_occupancy"] + \
+                [p.name for p in results_dir.glob("*_pairs_distances.png_*.png")]:
+        src = results_dir / name
+        if src.exists() and not (old_dir / name).exists():
+            old_dir.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(old_dir / name))
+            print(f"  moved {name} to {OLD_FOLDER}/")
     for name in names:
         src = results_dir / name
         if src.exists() and not (forward_dir / name).exists():
@@ -198,6 +207,69 @@ def move_old_layout(results_dir):
         shutil.copy(old_rev, results_dir / "ion_region_tracking.json")
         (results_dir / DIRECTION_FILE).write_text("reverse\n")
         print(f"  outward tracking taken from {old_rev} (reverse_permeation/ can be deleted)")
+
+
+def tidy_forward_folder(results_dir):
+    """
+    forward_permeation/ holds only the forward (SF -> G-loop) permeation files:
+    permeation_table.json/.csv, ion_region_tracking.json, ion_stages_reached.json
+    and analyzer_state.pkl (saved forward results, so the trajectory is not read again).
+    Anything else left there by older versions is moved, nothing is deleted:
+      gate distance CSVs           -> results_dir (where they are written now); a copy
+                                      already in results_dir with the same content is
+                                      kept and the forward one removed
+      gate distance plots with the
+      forward permeations, and the
+      old cavity_occupancy/, sf_occupancy/,
+      untracked_cavity_ions/       -> results_dir/old_version_results/forward_permeation/
+    """
+    results_dir = Path(results_dir)
+    forward_dir = results_dir / FORWARD_FOLDER
+    if not forward_dir.is_dir():
+        return
+    old_dir = results_dir / OLD_FOLDER / FORWARD_FOLDER
+    moved = []
+    for csv_name, *_ in GATE_PLOTS:
+        src = forward_dir / csv_name
+        if not src.exists():
+            continue
+        dst = results_dir / csv_name
+        if not dst.exists():
+            shutil.move(str(src), str(dst))
+            moved.append(f"{csv_name} -> {results_dir.name}/")
+        elif dst.read_bytes() == src.read_bytes():
+            src.unlink()                       # identical copy already in results_dir
+        else:
+            old_dir.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(old_dir / csv_name))
+            moved.append(f"{csv_name} -> {OLD_FOLDER}/{FORWARD_FOLDER}/")
+    others = [p for p in forward_dir.glob("*_pairs_distances*.png")]
+    others += [forward_dir / n for n in ("cavity_occupancy", "sf_occupancy", "untracked_cavity_ions")]
+    for src in others:
+        if src.exists():
+            old_dir.mkdir(parents=True, exist_ok=True)
+            dst = old_dir / src.name
+            if dst.exists():
+                continue
+            shutil.move(str(src), str(dst))
+            moved.append(f"{src.name} -> {OLD_FOLDER}/{FORWARD_FOLDER}/")
+    if moved:
+        print(f"\nforward_permeation/ now holds only the forward permeation files; moved:")
+        for m in moved:
+            print(f"  {m}")
+
+
+def save_forward_table_csv(forward_dir, permeation_events):
+    """permeation_table.csv for the forward (SF -> G-loop) permeations, next to the JSON."""
+    rows = [{"ion_id": e["ion_id"],
+             "R1_start": e["start_1"], "R1_end": e["end_1"], "R2_start": e["start_2"], "R2_end": e["end_2"],
+             "R3_start": e["start_3"], "R3_end": e["end_3"], "R4_start": e["start_4"], "R4_end": e["end_4"],
+             "total_time": e["total_time"]} for e in permeation_events]
+    with open(Path(forward_dir) / "permeation_table.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=["ion_id", "R1_start", "R1_end", "R2_start", "R2_end",
+                                          "R3_start", "R3_end", "R4_start", "R4_end", "total_time"])
+        w.writeheader()
+        w.writerows(rows)
 
 
 def run_reverse_permeation_analysis(u, ch1, ch2, ch3, ch4, start_frame, end_frame,
