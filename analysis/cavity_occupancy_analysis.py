@@ -153,6 +153,16 @@ class CavityOccupancyAnalysis:
     # ORIGINAL METHODS (logic unchanged, now driven by stage config)
     # ─────────────────────────────────────────────────────────────────────────
 
+    def _untracked_for_stage(self, frame):
+        """
+        Untracked ions to add at frame for this stage. untracked_ions.csv holds
+        ions in ch2 (GLU/ASN cavity) only, so they are used at end_2 and never
+        at end_1 (SF) or end_3 (ASN->HBC).
+        """
+        if self.stage != "end_2":
+            return set()
+        return self.untracked_by_frame.get(frame, set())
+
     def find_ions_close_to_residues(self, frame, permeating_ion_id):
         """
         At a given frame, find which residues have ions within threshold distance.
@@ -171,8 +181,10 @@ class CavityOccupancyAnalysis:
             if self.channel.is_within_cylinder(ion.position):
                 ions_in_cavity.append(int(ion.resid))
 
-        # Add untracked ions for this frame (exclude permeating ion)
-        for resid in self.untracked_by_frame.get(frame, set()):
+        # Add untracked ions for this frame (exclude permeating ion).
+        # untracked_ions.csv only lists ions in ch2 (the GLU/ASN cavity), so they
+        # belong to the end_2 count only; at end_1 / end_3 they are in another region.
+        for resid in self._untracked_for_stage(frame):
             if resid != int(permeating_ion_id) and resid not in ions_in_cavity:
                 ions_in_cavity.append(resid)
 
@@ -517,12 +529,22 @@ class CavityOccupancyAnalysis:
           trajectory_ion_counts.csv        for stage="end_2" (unchanged name)
           trajectory_ion_counts_end_3.csv  for stage="end_3"
 
-        Skips if file already exists.
+        Untracked ions (ch2 only) are added at end_2 only.
+
+        Skips if file already exists, unless it is an end_1 / end_3 file made by
+        an older version that added the ch2 untracked ions (n_untracked > 0).
         """
         suffix  = "" if self.stage == "end_2" else f"_{self.frame_key}"
         out_csv = self.results_dir / f"trajectory_ion_counts{suffix}.csv"
 
-        if out_csv.exists() and not self.force_rerun:
+        stale = False
+        if out_csv.exists() and self.stage != "end_2" and not self.force_rerun:
+            with open(out_csv, newline="") as f:
+                stale = any(int(r.get("n_untracked") or 0) for r in csv.DictReader(f))
+            if stale:
+                print(f"  {out_csv.name} counts ch2 untracked ions in {self.region_label} -- regenerating.")
+
+        if out_csv.exists() and not self.force_rerun and not stale:
             print(f"  {out_csv.name} already exists — skipping (use force_rerun=True to overwrite).")
             return
 
@@ -559,7 +581,10 @@ class CavityOccupancyAnalysis:
                         tracked_in_region.setdefault(fr, set()).add(resid)
 
         print(f"  Tracked:   {len(tracked_in_region)} frames with region-{self.region_code} ions")
-        print(f"  Untracked: {len(self.untracked_by_frame)} frames with untracked ions")
+        if self.stage == "end_2":
+            print(f"  Untracked: {len(self.untracked_by_frame)} frames with untracked ions")
+        else:
+            print(f"  Untracked: not added ({self.region_label}; untracked_ions.csv is ch2 only)")
 
         # write CSV
         with open(out_csv, "w", newline="") as f:
@@ -568,7 +593,7 @@ class CavityOccupancyAnalysis:
             w.writeheader()
             for fr in range(self.start_frame, self.end_frame + 1):
                 n_tracked   = len(tracked_in_region.get(fr, set()))
-                n_untracked = len(self.untracked_by_frame.get(fr, set()))
+                n_untracked = len(self._untracked_for_stage(fr) - tracked_in_region.get(fr, set()))
                 w.writerow({
                     "frame":       fr,
                     "t_ns":        round(fr * self.frame_duration, 4),
