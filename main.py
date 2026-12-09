@@ -23,7 +23,12 @@ def main():
                         help="leave the PIP2 part out of the subunit check (subunit order and "
                              "GIRK1 placement are still checked). Use only for analyses that do "
                              "not use the PIP2s, e.g. --neighbors_resids")
+    parser.add_argument("--verbose", action="store_true",
+                        help="also print the per-ion tables (every permeation event, every "
+                             "ion's occupancy); by default only summaries are printed")
     args = parser.parse_args()
+    from analysis import verbosity
+    verbosity.VERBOSE = args.verbose
     run_number = args.run_number
 
 

@@ -25,6 +25,8 @@ gate distances and plots, is in `girk_analyser_results/RUN<n>/forward_permeation
 Results made by an older version are moved there automatically on the next run.
 
 Options: `--force_pkl_generation` (redo the trajectory pass instead of loading
-`analyzer_state.pkl`), `--subunit_check_only`, `--skip_subunit_check`, `--skip_pip_check`.
+`analyzer_state.pkl`), `--subunit_check_only`, `--skip_subunit_check`, `--skip_pip_check`,
+`--verbose` (also print the per-ion tables: every permeation event and every ion's occupancy;
+by default the console shows only summaries, the saved files are the same).
 
 Needs: MDAnalysis, numpy, pandas, matplotlib, tqdm.

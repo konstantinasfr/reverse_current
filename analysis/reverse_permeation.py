@@ -48,6 +48,7 @@ from pathlib import Path
 import pandas as pd
 from tqdm import tqdm
 
+from analysis import verbosity
 from analysis.ion_analysis import IonPermeationAnalysis
 
 DIRECTION_FILE = "permeation_direction.txt"
@@ -227,12 +228,13 @@ def run_reverse_permeation_analysis(u, ch1, ch2, ch3, ch4, start_frame, end_fram
     table = rev.save(results_dir)
     rev.plot_gate_distances(results_dir, forward_dir)
 
-    print(f"{'Ion':<8} {'R4_start':<10} {'R4_end':<10} {'R3_start':<10} {'R3_end':<10} "
-          f"{'R2_start':<10} {'R2_end':<10} {'R1_start':<10} {'R1_end':<10} {'Total':<10}")
-    for e in table:
-        print(f"{e['ion_id']:<8} {e['R4_start']:<10} {e['R4_end']:<10} {e['R3_start']:<10} "
-              f"{e['R3_end']:<10} {e['R2_start']:<10} {e['R2_end']:<10} {e['R1_start']:<10} "
-              f"{e['R1_end']:<10} {e['total_time']:<10}")
+    if verbosity.VERBOSE:
+        print(f"{'Ion':<8} {'R4_start':<10} {'R4_end':<10} {'R3_start':<10} {'R3_end':<10} "
+              f"{'R2_start':<10} {'R2_end':<10} {'R1_start':<10} {'R1_end':<10} {'Total':<10}")
+        for e in table:
+            print(f"{e['ion_id']:<8} {e['R4_start']:<10} {e['R4_end']:<10} {e['R3_start']:<10} "
+                  f"{e['R3_end']:<10} {e['R2_start']:<10} {e['R2_end']:<10} {e['R1_start']:<10} "
+                  f"{e['R1_end']:<10} {e['total_time']:<10}")
     print(f"Total outward permeation events: {len(events)}")
     print(f"Saved to {results_dir}")
     return events

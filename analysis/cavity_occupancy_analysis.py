@@ -1,3 +1,4 @@
+from analysis import verbosity
 import MDAnalysis as mda
 import numpy as np
 import json
@@ -294,6 +295,9 @@ class CavityOccupancyAnalysis:
         for event in self.permeation_events:
             result = self.analyze_event(event)
             self.results.append(result)
+
+            if not verbosity.VERBOSE:
+                continue
 
             frame_field = f'{self.frame_key}_frame'
             print(f"\n{'='*60}")
