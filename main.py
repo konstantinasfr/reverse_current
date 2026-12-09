@@ -240,6 +240,17 @@ def main():
         force_rerun=args.force_pkl_generation,
     )
 
+    # RESIDUE PROXIMITY (from GirkAnalyzer): frames with any K+ within the cutoff of each
+    # GLU/ASP and ASN residue. -> residue_proximity_<cutoff>A/ (JSONs, timelines, bar plots).
+    # Reads the trajectory once; afterwards the saved proximity_details.json is reused
+    # (rerun with --force_pkl_generation). Change the cutoff here (3.0 A = GirkAnalyzer's).
+    from analysis.residue_proximity_analysis import run_residue_proximity_analysis
+    run_residue_proximity_analysis(
+        u, glu_residues, asn_residues, start_frame, end_frame,
+        results_dir=results_dir, channel_type=args.channel_type, cutoff=3.5,
+        force_rerun=args.force_pkl_generation,
+    )
+
     # SF OCCUPANCY: K+ in the SF (ch1, region 1) at every frame, from analyzer.ion_region_tracking
     # (no trajectory reading), and the frame each permeating ion leaves the SF (end_1).
     # The forward tracking holds every ion that was ever in the SF (whatever side it came from),

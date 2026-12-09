@@ -389,7 +389,52 @@ class CavityOccupancyAnalysis:
         print(f"\n✓ Summary saved to: {output_file}")
         print("="*80)
 
+        self.plot_combinations()
         return summary
+
+    def _combination_bar_plot(self, combos, what, out_path, color):
+        """
+        Horizontal bar plot: one bar per combination (most common at the top),
+        number and % of permeation events. Events with no residue/subunit
+        within the threshold are shown as 'none', so the bars add up to N.
+        """
+        n = len(combos)
+        counts = Counter(c if c else "none" for c in combos)
+        items = counts.most_common()
+        labels = [c.replace("_", " + ") for c, _ in items]
+        values = [v for _, v in items]
+
+        fig, ax = plt.subplots(figsize=(9, 0.45 * len(items) + 1.8))
+        y = np.arange(len(items))
+        ax.barh(y, values, color=color, edgecolor="black", alpha=0.8)
+        ax.set_yticks(y)
+        ax.set_yticklabels(labels, fontsize=10)
+        ax.invert_yaxis()
+        for yi, v in zip(y, values):
+            ax.text(v, yi, f"  {v} ({100 * v / n:.1f}%)", va="center", fontsize=10)
+        ax.set_xlim(0, max(values) * 1.3)
+        ax.set_xlabel("Number of permeation events")
+        ax.set_title(f"{what} with a K⁺ within {self.threshold:g} Å when {self.stage_label}\n"
+                     f"(excl. permeating ion, N={n})", fontsize=12)
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        plt.tight_layout()
+        plt.savefig(out_path, dpi=150, bbox_inches="tight")
+        plt.close()
+        print(f"  Saved: {out_path}")
+
+    def plot_combinations(self):
+        """Residue (and subunit) combination plots for this stage, in the stage plot folder."""
+        if not self.results:
+            return
+        self._combination_bar_plot(
+            [r["residue_combination"] for r in self.results], "Residue combinations",
+            self.stage_plot_dir / "residue_combinations.png", color="#4878CF")
+        subunit_combos = [r["subunit_combination"] for r in self.results]
+        if any(subunit_combos):
+            self._combination_bar_plot(
+                subunit_combos, "Subunit combinations",
+                self.stage_plot_dir / "subunit_combinations.png", color="#6ACC65")
 
     # ─────────────────────────────────────────────────────────────────────────
     # PLOTS
