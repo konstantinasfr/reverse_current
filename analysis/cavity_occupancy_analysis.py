@@ -1,3 +1,4 @@
+from analysis import verbosity
 import MDAnalysis as mda
 import numpy as np
 import json
@@ -153,6 +154,16 @@ class CavityOccupancyAnalysis:
     # ORIGINAL METHODS (logic unchanged, now driven by stage config)
     # ─────────────────────────────────────────────────────────────────────────
 
+    def _untracked_for_stage(self, frame):
+        """
+        Untracked ions to add at frame for this stage. untracked_ions.csv holds
+        ions in ch2 (GLU/ASN cavity) only, so they are used at end_2 and never
+        at end_1 (SF) or end_3 (ASN->HBC).
+        """
+        if self.stage != "end_2":
+            return set()
+        return self.untracked_by_frame.get(frame, set())
+
     def find_ions_close_to_residues(self, frame, permeating_ion_id):
         """
         At a given frame, find which residues have ions within threshold distance.
@@ -171,8 +182,10 @@ class CavityOccupancyAnalysis:
             if self.channel.is_within_cylinder(ion.position):
                 ions_in_cavity.append(int(ion.resid))
 
-        # Add untracked ions for this frame (exclude permeating ion)
-        for resid in self.untracked_by_frame.get(frame, set()):
+        # Add untracked ions for this frame (exclude permeating ion).
+        # untracked_ions.csv only lists ions in ch2 (the GLU/ASN cavity), so they
+        # belong to the end_2 count only; at end_1 / end_3 they are in another region.
+        for resid in self._untracked_for_stage(frame):
             if resid != int(permeating_ion_id) and resid not in ions_in_cavity:
                 ions_in_cavity.append(resid)
 
@@ -283,6 +296,9 @@ class CavityOccupancyAnalysis:
             result = self.analyze_event(event)
             self.results.append(result)
 
+            if not verbosity.VERBOSE:
+                continue
+
             frame_field = f'{self.frame_key}_frame'
             print(f"\n{'='*60}")
             print(f"Ion {result['ion_id']} at {self.frame_key} (frame {result[frame_field]}):")
@@ -373,7 +389,52 @@ class CavityOccupancyAnalysis:
         print(f"\n✓ Summary saved to: {output_file}")
         print("="*80)
 
+        self.plot_combinations()
         return summary
+
+    def _combination_bar_plot(self, combos, what, out_path, color):
+        """
+        Horizontal bar plot: one bar per combination (most common at the top),
+        number and % of permeation events. Events with no residue/subunit
+        within the threshold are shown as 'none', so the bars add up to N.
+        """
+        n = len(combos)
+        counts = Counter(c if c else "none" for c in combos)
+        items = counts.most_common()
+        labels = [c.replace("_", " + ") for c, _ in items]
+        values = [v for _, v in items]
+
+        fig, ax = plt.subplots(figsize=(9, 0.45 * len(items) + 1.8))
+        y = np.arange(len(items))
+        ax.barh(y, values, color=color, edgecolor="black", alpha=0.8)
+        ax.set_yticks(y)
+        ax.set_yticklabels(labels, fontsize=10)
+        ax.invert_yaxis()
+        for yi, v in zip(y, values):
+            ax.text(v, yi, f"  {v} ({100 * v / n:.1f}%)", va="center", fontsize=10)
+        ax.set_xlim(0, max(values) * 1.3)
+        ax.set_xlabel("Number of permeation events")
+        ax.set_title(f"{what} with a K⁺ within {self.threshold:g} Å when {self.stage_label}\n"
+                     f"(excl. permeating ion, N={n})", fontsize=12)
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        plt.tight_layout()
+        plt.savefig(out_path, dpi=150, bbox_inches="tight")
+        plt.close()
+        print(f"  Saved: {out_path}")
+
+    def plot_combinations(self):
+        """Residue (and subunit) combination plots for this stage, in the stage plot folder."""
+        if not self.results:
+            return
+        self._combination_bar_plot(
+            [r["residue_combination"] for r in self.results], "Residue combinations",
+            self.stage_plot_dir / "residue_combinations.png", color="#4878CF")
+        subunit_combos = [r["subunit_combination"] for r in self.results]
+        if any(subunit_combos):
+            self._combination_bar_plot(
+                subunit_combos, "Subunit combinations",
+                self.stage_plot_dir / "subunit_combinations.png", color="#6ACC65")
 
     # ─────────────────────────────────────────────────────────────────────────
     # PLOTS
@@ -517,12 +578,22 @@ class CavityOccupancyAnalysis:
           trajectory_ion_counts.csv        for stage="end_2" (unchanged name)
           trajectory_ion_counts_end_3.csv  for stage="end_3"
 
-        Skips if file already exists.
+        Untracked ions (ch2 only) are added at end_2 only.
+
+        Skips if file already exists, unless it is an end_1 / end_3 file made by
+        an older version that added the ch2 untracked ions (n_untracked > 0).
         """
         suffix  = "" if self.stage == "end_2" else f"_{self.frame_key}"
         out_csv = self.results_dir / f"trajectory_ion_counts{suffix}.csv"
 
-        if out_csv.exists() and not self.force_rerun:
+        stale = False
+        if out_csv.exists() and self.stage != "end_2" and not self.force_rerun:
+            with open(out_csv, newline="") as f:
+                stale = any(int(r.get("n_untracked") or 0) for r in csv.DictReader(f))
+            if stale:
+                print(f"  {out_csv.name} counts ch2 untracked ions in {self.region_label} -- regenerating.")
+
+        if out_csv.exists() and not self.force_rerun and not stale:
             print(f"  {out_csv.name} already exists — skipping (use force_rerun=True to overwrite).")
             return
 
@@ -559,7 +630,10 @@ class CavityOccupancyAnalysis:
                         tracked_in_region.setdefault(fr, set()).add(resid)
 
         print(f"  Tracked:   {len(tracked_in_region)} frames with region-{self.region_code} ions")
-        print(f"  Untracked: {len(self.untracked_by_frame)} frames with untracked ions")
+        if self.stage == "end_2":
+            print(f"  Untracked: {len(self.untracked_by_frame)} frames with untracked ions")
+        else:
+            print(f"  Untracked: not added ({self.region_label}; untracked_ions.csv is ch2 only)")
 
         # write CSV
         with open(out_csv, "w", newline="") as f:
@@ -568,7 +642,7 @@ class CavityOccupancyAnalysis:
             w.writeheader()
             for fr in range(self.start_frame, self.end_frame + 1):
                 n_tracked   = len(tracked_in_region.get(fr, set()))
-                n_untracked = len(self.untracked_by_frame.get(fr, set()))
+                n_untracked = len(self._untracked_for_stage(fr) - tracked_in_region.get(fr, set()))
                 w.writerow({
                     "frame":       fr,
                     "t_ns":        round(fr * self.frame_duration, 4),
@@ -585,17 +659,36 @@ class CavityOccupancyAnalysis:
     # COMBINED REGION 2+3 ION COUNTS
     # ─────────────────────────────────────────────────────────────────────────
 
+    @staticmethod
+    def _csv_has_column(path, column):
+        """True if the CSV at path exists and its header contains column."""
+        if not path.exists():
+            return False
+        with open(path, newline="") as f:
+            header = next(csv.reader(f), [])
+        return column in header
+
+    def _untracked_at(self, frame, exclude):
+        """Untracked ions in ch2 at frame (untracked_ions.csv), minus the resids in exclude."""
+        return self.untracked_by_frame.get(frame, set()) - set(exclude)
+
     def save_combined_region_ion_counts(self):
         """
         Save the number of ions in the COMBINED region 2+3 (GLU/ASN + ASN->HBC)
-        for every frame, reading ion_region_tracking.json.
+        for every frame, reading ion_region_tracking.json, plus the untracked
+        ions in the cavity (untracked_cavity_ions/untracked_ions.csv): ions that
+        are in ch2 but not in the tracking (e.g. in the cavity at frame 0, or
+        entered from the SF side), which would otherwise be missed.
 
         Output: trajectory_ion_counts_combined_r2r3.csv
-        Columns: frame, t_ns, n_region2, n_region3, n_total_combined
-        Skips if file already exists.
+        Columns: frame, t_ns, n_region2, n_region3, n_untracked, n_total_combined
+                 (n_region2 / n_region3 = tracked ions only;
+                  n_total_combined = n_region2 + n_region3 + n_untracked)
+        Skips if file already exists with the n_untracked column; an older file
+        without it is regenerated.
         """
         out_csv = self.results_dir / "trajectory_ion_counts_combined_r2r3.csv"
-        if out_csv.exists() and not self.force_rerun:
+        if self._csv_has_column(out_csv, "n_untracked") and not self.force_rerun:
             print(f"  {out_csv.name} already exists -- skipping (use force_rerun=True to overwrite).")
             return
 
@@ -629,15 +722,21 @@ class CavityOccupancyAnalysis:
                     elif region == 3:
                         tracked_r3.setdefault(fr, set()).add(resid)
 
+        if not self.untracked_ions_path:
+            print("  WARNING: no untracked_ions.csv -- counts use tracked ions only")
+
         with open(out_csv, "w", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=["frame", "t_ns", "n_region2", "n_region3", "n_total_combined"])
+            w = csv.DictWriter(f, fieldnames=["frame", "t_ns", "n_region2", "n_region3",
+                                               "n_untracked", "n_total_combined"])
             w.writeheader()
             for fr in range(self.start_frame, self.end_frame + 1):
-                n_r2 = len(tracked_r2.get(fr, set()))
-                n_r3 = len(tracked_r3.get(fr, set()))
+                r2 = tracked_r2.get(fr, set())
+                r3 = tracked_r3.get(fr, set())
+                n_unt = len(self._untracked_at(fr, r2 | r3))
                 w.writerow({
                     "frame": fr, "t_ns": round(fr * self.frame_duration, 4),
-                    "n_region2": n_r2, "n_region3": n_r3, "n_total_combined": n_r2 + n_r3,
+                    "n_region2": len(r2), "n_region3": len(r3), "n_untracked": n_unt,
+                    "n_total_combined": len(r2) + len(r3) + n_unt,
                 })
 
         print(f"  Saved: {out_csv}")
@@ -662,14 +761,17 @@ class CavityOccupancyAnalysis:
     def save_combined_region_at_end3(self):
         """
         At each end_3 permeation frame, count how many ions are in the combined
-        region 2+3, excluding the permeating ion, from ion_region_tracking.json.
+        region 2+3, excluding the permeating ion, from ion_region_tracking.json
+        plus the untracked ions in the cavity (untracked_ions.csv).
 
         Output: combined_r2r3_at_end3.csv
-        Columns: ion_id, end_3_frame, n_region2, n_region3, n_total_combined
-        Skips if file already exists.
+        Columns: ion_id, end_3_frame, n_region2, n_region3, n_untracked,
+                 n_total_combined_excl, n_total_combined_incl
+        Skips if file already exists with the n_untracked column; an older file
+        without it is regenerated.
         """
         out_csv = self.results_dir / "combined_r2r3_at_end3.csv"
-        if out_csv.exists() and not self.force_rerun:
+        if self._csv_has_column(out_csv, "n_untracked") and not self.force_rerun:
             print(f"  {out_csv.name} already exists -- skipping (use force_rerun=True to overwrite).")
             return
 
@@ -708,13 +810,15 @@ class CavityOccupancyAnalysis:
         for event in self.permeation_events:
             ion_id = int(event["ion_id"])
             frame  = int(event["end_3"])
-            n_r2 = len(tracked_r2.get(frame, set()) - {ion_id})
-            n_r3 = len(tracked_r3.get(frame, set()) - {ion_id})
-            n_excl = n_r2 + n_r3
+            r2 = tracked_r2.get(frame, set()) - {ion_id}
+            r3 = tracked_r3.get(frame, set()) - {ion_id}
+            n_r2, n_r3 = len(r2), len(r3)
+            n_unt = len(self._untracked_at(frame, r2 | r3 | {ion_id}))
+            n_excl = n_r2 + n_r3 + n_unt
             n_incl = n_excl + 1   # +1 for the permeating ion itself
             rows.append({
                 "ion_id": ion_id, "end_3_frame": frame,
-                "n_region2": n_r2, "n_region3": n_r3,
+                "n_region2": n_r2, "n_region3": n_r3, "n_untracked": n_unt,
                 "n_total_combined_excl": n_excl,
                 "n_total_combined_incl": n_incl,
             })
@@ -723,7 +827,7 @@ class CavityOccupancyAnalysis:
 
         with open(out_csv, "w", newline="") as f:
             w = csv.DictWriter(f, fieldnames=[
-                "ion_id", "end_3_frame", "n_region2", "n_region3",
+                "ion_id", "end_3_frame", "n_region2", "n_region3", "n_untracked",
                 "n_total_combined_excl", "n_total_combined_incl"])
             w.writeheader()
             w.writerows(rows)

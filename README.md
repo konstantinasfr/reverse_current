@@ -18,6 +18,10 @@ Outward permeations (G-loop -> SF) are the main results, in `girk_analyser_resul
   outward permeations crossing that gate (HBC: last frame below the HBC; SF: last frame in the
   cavity before the SF; G-loop: first frame above the G-loop)
 - `cavity_occupancy/`, `sf_occupancy/`, `untracked_cavity_ions/`: at / around the outward permeations
+  (`cavity_occupancy/<stage>/residue_combinations.png`: which residues have a K+ within 3 A at each
+  permeation, one bar per combination; `subunit_combinations.png` where subunits are defined)
+- `residue_proximity_3.5A/`: GirkAnalyzer's residue proximity analysis, frames with any K+ within
+  3.5 A of each GLU/ASP and ASN residue (JSONs, timelines, bar plots); cutoff set in `main.py`
 
 `analysis/reverse_permeation.py` runs the original event detection on mirrored regions
 (same channels and rules). The original SF -> G-loop counting, with its own tracking,
@@ -25,6 +29,8 @@ gate distances and plots, is in `girk_analyser_results/RUN<n>/forward_permeation
 Results made by an older version are moved there automatically on the next run.
 
 Options: `--force_pkl_generation` (redo the trajectory pass instead of loading
-`analyzer_state.pkl`), `--subunit_check_only`, `--skip_subunit_check`, `--skip_pip_check`.
+`analyzer_state.pkl`), `--subunit_check_only`, `--skip_subunit_check`, `--skip_pip_check`,
+`--verbose` (also print the per-ion tables: every permeation event and every ion's occupancy;
+by default the console shows only summaries, the saved files are the same).
 
 Needs: MDAnalysis, numpy, pandas, matplotlib, tqdm.

@@ -23,7 +23,12 @@ def main():
                         help="leave the PIP2 part out of the subunit check (subunit order and "
                              "GIRK1 placement are still checked). Use only for analyses that do "
                              "not use the PIP2s, e.g. --neighbors_resids")
+    parser.add_argument("--verbose", action="store_true",
+                        help="also print the per-ion tables (every permeation event, every "
+                             "ion's occupancy); by default only summaries are printed")
     args = parser.parse_args()
+    from analysis import verbosity
+    verbosity.VERBOSE = args.verbose
     run_number = args.run_number
 
 
@@ -232,6 +237,17 @@ def main():
         start_frame=start_frame, end_frame=end_frame, frame_duration=frame_duration,
         channel3=ch3, hbc_residues=hbc_residues,
         channel1=ch1, sf_residues=sf_residues,
+        force_rerun=args.force_pkl_generation,
+    )
+
+    # RESIDUE PROXIMITY (from GirkAnalyzer): frames with any K+ within the cutoff of each
+    # GLU/ASP and ASN residue. -> residue_proximity_<cutoff>A/ (JSONs, timelines, bar plots).
+    # Reads the trajectory once; afterwards the saved proximity_details.json is reused
+    # (rerun with --force_pkl_generation). Change the cutoff here (3.0 A = GirkAnalyzer's).
+    from analysis.residue_proximity_analysis import run_residue_proximity_analysis
+    run_residue_proximity_analysis(
+        u, glu_residues, asn_residues, start_frame, end_frame,
+        results_dir=results_dir, channel_type=args.channel_type, cutoff=3.5,
         force_rerun=args.force_pkl_generation,
     )
 

@@ -1,3 +1,4 @@
+from analysis import verbosity
 import MDAnalysis as mda
 import numpy as np
 from tqdm import tqdm
@@ -242,7 +243,6 @@ class IonPermeationAnalysis:
             # Store stages_reached for this ion
             self.ion_stages_reached[ion_id] = stages_reached
 
-            print(ion_id)
             # Extract permeation events
             all_events = self.extract_permeation_events(stages_reached)
             
@@ -367,30 +367,33 @@ class IonPermeationAnalysis:
             # Detect permeations from region tracking
             self.detect_permeation_events()
             
-            print(f"\n{'='*90}")
-            print("PERMEATION EVENTS SUMMARY (Region Dwell Times)")
-            print(f"{'='*90}")
-            print(f"{'Ion':<8} {'R1_start':<10} {'R1_end':<10} {'R2_start':<10} {'R2_end':<10} "
-                f"{'R3_start':<10} {'R3_end':<10} {'R4_start':<10} {'R4_end':<10} {'Total':<10}")
-            print(f"{'-'*90}")
+            if verbosity.VERBOSE:
+                print(f"\n{'='*90}")
+                print("PERMEATION EVENTS SUMMARY (Region Dwell Times)")
+                print(f"{'='*90}")
+                print(f"{'Ion':<8} {'R1_start':<10} {'R1_end':<10} {'R2_start':<10} {'R2_end':<10} "
+                    f"{'R3_start':<10} {'R3_end':<10} {'R4_start':<10} {'R4_end':<10} {'Total':<10}")
+                print(f"{'-'*90}")
 
-            for event in self.permeation_events:
-                print(f"{event['ion_id']:<8} "
-                    f"{event['start_1']:<10} {event['end_1']:<10} "
-                    f"{event['start_2']:<10} {event['end_2']:<10} "
-                    f"{event['start_3']:<10} {event['end_3']:<10} "
-                    f"{event['start_4']:<10} {event['end_4']:<10} "
-                    f"{event['total_time']:<10}")
+                for event in self.permeation_events:
+                    print(f"{event['ion_id']:<8} "
+                        f"{event['start_1']:<10} {event['end_1']:<10} "
+                        f"{event['start_2']:<10} {event['end_2']:<10} "
+                        f"{event['start_3']:<10} {event['end_3']:<10} "
+                        f"{event['start_4']:<10} {event['end_4']:<10} "
+                        f"{event['total_time']:<10}")
 
-            print(f"{'-'*90}")
-            print(f"Total permeation events: {len(self.permeation_events)}")
+                print(f"{'-'*90}")
+            print(f"Total permeation events (SF -> G-loop): {len(self.permeation_events)}")
 
             # Count permeations per ion
             from collections import Counter
             ion_counts = Counter([event['ion_id'] for event in self.permeation_events])
             multiple_permeations = {ion: count for ion, count in ion_counts.items() if count > 1}
             
-            if multiple_permeations:
+            if multiple_permeations and not verbosity.VERBOSE:
+                print(f"Ions with multiple permeations: {len(multiple_permeations)}")
+            if multiple_permeations and verbosity.VERBOSE:
                 print(f"\n{'='*50}")
                 print(f"IONS WITH MULTIPLE PERMEATIONS:")
                 print(f"{'='*50}")
